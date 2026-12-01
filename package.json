@@ -1,0 +1,19 @@
+{
+  "name": "ply2tiles-ui",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PLY → 3D Tiles 本地转换工具：Cesium 预览 + 矩阵摆放 + 导出 tileset.json",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "start:open": "node server.mjs --open",
+    "postinstall": "node -e \"console.log('\\n  ply2tiles-ui 依赖就绪，运行 npm start 或双击 start.bat\\n')\""
+  },
+  "dependencies": {
+    "3dgs-ply-3dtiles-converter": "0.6.5",
+    "cesium": "1.147.0"
+  }
+}

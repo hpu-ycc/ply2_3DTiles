@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PLY → 3D Tiles</title>
+    <link rel="icon" href="data:,">
+
+    <script src="/cesium/Cesium.js"></script>
+    <link rel="stylesheet" href="/cesium/Widgets/widgets.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            background: #0f1319;
+            color: #e6e9ef;
+            font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+            font-size: 13px;
+        }
+
+        .app {
+            display: flex;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* ---------------- 左侧栏 ---------------- */
+        .side {
+            flex: 0 0 372px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 14px;
+            background: #14181f;
+            border-right: 1px solid rgba(255, 255, 255, .08);
+            overflow: hidden;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 2px 2px 4px;
+        }
+
+        .brand .dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #3ecf8e;
+            box-shadow: 0 0 12px #3ecf8e;
+        }
+
+        .brand b {
+            display: block;
+            font-size: 14px;
+            letter-spacing: .3px;
+        }
+
+        .brand span {
+            display: block;
+            margin-top: 2px;
+            font-size: 11px;
+            color: #7d8797;
+        }
+
+        .card {
+            padding: 12px;
+            background: #1a1f28;
+            border: 1px solid rgba(255, 255, 255, .07);
+            border-radius: 9px;
+        }
+
+        .card.grow {
+            flex: 1;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .card-h {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 8px;
+            font-size: 12px;
+            font-weight: 600;
+            color: #9fb2cc;
+            letter-spacing: .3px;
+        }
+
+        .mini {
+            padding: 2px 8px;
+            font-size: 11px;
+            font-family: inherit;
+            color: #9aa6b8;
+            background: rgba(255, 255, 255, .06);
+            border: 1px solid rgba(255, 255, 255, .12);
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .mini:hover {
+            color: #fff;
+            background: rgba(255, 255, 255, .12);
+        }
+
+        select,
+        input[type="text"],
+        input[type="number"] {
+            width: 100%;
+            padding: 6px 8px;
+            font-size: 12px;
+            font-family: inherit;
+            color: #e9eef6;
+            background: #12161d;
+            border: 1px solid rgba(255, 255, 255, .12);
+            border-radius: 6px;
+            outline: none;
+        }
+
+        select:focus,
+        input:focus {
+            border-color: rgba(90, 160, 255, .7);
+        }
+
+        input.path {
+            margin-top: 6px;
+            font-size: 11px;
+            color: #8fa0b8;
+        }
+
+        .meta {
+            margin-top: 6px;
+            font-size: 11px;
+            line-height: 1.5;
+            color: #7d8797;
+            word-break: break-all;
+        }
+
+        .field {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 7px;
+        }
+
+        .field label {
+            flex: 0 0 76px;
+            font-size: 12px;
+            color: #97a3b6;
+        }
+
+        .field input,
+        .field select {
+            flex: 1;
+            min-width: 0;
+        }
+
+        .collapser {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            padding: 0;
+            font-size: 12px;
+            font-family: inherit;
+            font-weight: 600;
+            color: #9fb2cc;
+            background: none;
+            border: 0;
+            cursor: pointer;
+        }
+
+        .collapser .chev {
+            transition: transform .15s;
+        }
+
+        .collapser.open .chev {
+            transform: rotate(90deg);
+        }
+
+        .adv {
+            display: none;
+            margin-top: 10px;
+        }
+
+        .adv.open {
+            display: block;
+        }
+
+        .adv .hint {
+            margin: -2px 0 8px;
+            font-size: 11px;
+            color: #6f7b8c;
+        }
+
+        .actions {
+            display: flex;
+            gap: 8px;
+        }
+
+        button.act {
+            flex: 1;
+            padding: 9px 10px;
+            font-size: 13px;
+            font-family: inherit;
+            font-weight: 600;
+            color: #fff;
+            background: rgba(255, 255, 255, .07);
+            border: 1px solid rgba(255, 255, 255, .14);
+            border-radius: 7px;
+            cursor: pointer;
+        }
+
+        button.act.primary {
+            background: linear-gradient(180deg, #2f9e6b, #228054);
+            border-color: rgba(120, 230, 170, .45);
+        }
+
+        button.act.primary:hover:not(:disabled) {
+            background: linear-gradient(180deg, #37b47a, #288f5f);
+        }
+
+        button.act:hover:not(:disabled) {
+            background: rgba(255, 255, 255, .13);
+        }
+
+        button.act:disabled {
+            opacity: .4;
+            cursor: not-allowed;
+        }
+
+        .prog {
+            margin-top: 10px;
+        }
+
+        .prog-bar {
+            height: 5px;
+            background: rgba(255, 255, 255, .08);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .prog-bar i {
+            display: block;
+            width: 0;
+            height: 100%;
+            background: linear-gradient(90deg, #3ecf8e, #5aa0ff);
+            transition: width .3s ease;
+        }
+
+        .prog-txt {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 6px;
+            font-size: 11px;
+            color: #8b97a8;
+        }
+
+        #log {
+            flex: 1;
+            min-height: 90px;
+            margin: 0;
+            padding: 8px;
+            overflow: auto;
+            font-family: Consolas, "Cascadia Mono", monospace;
+            font-size: 11px;
+            line-height: 1.55;
+            color: #93a1b5;
+            background: #10141a;
+            border-radius: 6px;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+
+        #log .ok {
+            color: #4fd68f;
+        }
+
+        #log .warn {
+            color: #e8b55a;
+        }
+
+        #log .err {
+            color: #ff8b8b;
+        }
+
+        #log .dim {
+            color: #66707f;
+        }
+
+        /* ---------------- 右侧地图 ---------------- */
+        main {
+            position: relative;
+            flex: 1;
+            min-width: 0;
+        }
+
+        #cesiumContainer {
+            position: absolute;
+            inset: 0;
+        }
+
+        .place {
+            position: absolute;
+            top: 14px;
+            right: 14px;
+            z-index: 10;
+            width: 250px;
+            padding: 12px;
+            background: rgba(20, 24, 31, .9);
+            border: 1px solid rgba(255, 255, 255, .12);
+            border-radius: 9px;
+            backdrop-filter: blur(8px);
+            max-height: calc(100% - 28px);
+            overflow-y: auto;
+        }
+
+        .place.hidden {
+            display: none;
+        }
+
+        .result {
+            margin: -2px 0 8px;
+            padding: 6px 8px;
+            font-size: 11px;
+            line-height: 1.5;
+            color: #8fdcb4;
+            background: rgba(62, 207, 142, .08);
+            border: 1px solid rgba(62, 207, 142, .22);
+            border-radius: 6px;
+        }
+
+        .result:empty {
+            display: none;
+        }
+
+        .place .card-h span {
+            font-weight: 400;
+            font-size: 11px;
+            color: #7d8797;
+        }
+
+        .place .actions {
+            flex-wrap: wrap;
+            margin-top: 4px;
+        }
+
+        .place button.act {
+            flex: 1 1 46%;
+            padding: 6px;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .place button.act.wide {
+            flex: 1 1 100%;
+        }
+
+        #status {
+            position: absolute;
+            left: 14px;
+            bottom: 14px;
+            z-index: 10;
+            max-width: 58vw;
+            padding: 8px 13px;
+            font-size: 12px;
+            line-height: 1.6;
+            white-space: pre-line;
+            color: #dfe5ee;
+            background: rgba(20, 24, 31, .82);
+            border: 1px solid rgba(255, 255, 255, .1);
+            border-radius: 7px;
+        }
+
+        #status.error {
+            color: #ffb4b4;
+            border-color: rgba(255, 120, 120, .45);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="app">
+        <aside class="side">
+            <div class="brand">
+                <div class="dot"></div>
+                <div>
+                    <b>PLY → 3D Tiles</b>
+                    <span>高斯泼溅转瓦片 · 边转边看</span>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-h">源文件 <button id="btnRefresh" class="mini">刷新列表</button></div>
+                <select id="plySelect"></select>
+                <input id="plyPath" class="path" type="text" spellcheck="false" placeholder="或粘贴 PLY 绝对路径">
+                <div class="meta" id="plyMeta">加载中…</div>
+                <div class="card-h" style="margin-top:10px">输出目录</div>
+                <input id="outDir" class="path" type="text" spellcheck="false" style="margin-top:0">
+            </div>
+
+            <div class="card">
+                <button class="collapser" id="btnAdv">高级参数 <span class="chev">▸</span></button>
+                <div class="adv" id="adv">
+                    <div class="hint">留空 = 用转换器默认值，一般不用改</div>
+                    <div class="field"><label>内存预算</label><input id="optMem" type="number" step="1" min="1" value="4"><span class="dim">GB</span></div>
+                    <div class="field"><label>SH 阶</label>
+                        <select id="optSh">
+                            <option value="">自动（输入是多少就多少）</option>
+                            <option value="0">0 · 只要颜色</option>
+                            <option value="1">1</option>
+                            <option value="2">2</option>
+                            <option value="3">3</option>
+                        </select>
+                    </div>
+                    <div class="field"><label>透明过滤</label><input id="optOpacity" type="number" step="0.01" min="0" max="1" value="0.05"></div>
+                    <div class="field"><label>最大深度</label><input id="optDepth" type="number" step="1" min="1" placeholder="自动"></div>
+                    <div class="field"><label>叶子上限</label><input id="optLeaf" type="number" step="1000" min="1000" placeholder="50000"></div>
+                    <div class="field"><label>LOD 曲线</label>
+                        <select id="optLod">
+                            <option value="">自动</option>
+                            <option value="low">low</option>
+                            <option value="medium">medium</option>
+                            <option value="high">high</option>
+                            <option value="xhigh">xhigh</option>
+                            <option value="max">max</option>
+                        </select>
+                    </div>
+                    <div class="field"><label>层采样率</label><input id="optSampling" type="number" step="0.05" min="0.1" max="1" placeholder="0.5"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="actions">
+                    <button id="btnConvert" class="act primary" disabled>开始转换</button>
+                    <button id="btnCancel" class="act" disabled>取消</button>
+                </div>
+                <div class="prog">
+                    <div class="prog-bar"><i id="bar"></i></div>
+                    <div class="prog-txt"><span id="stage">待开始</span><span id="elapsed"></span></div>
+                </div>
+            </div>
+
+            <div class="card grow">
+                <div class="card-h">日志 <button id="btnClearLog" class="mini">清空</button></div>
+                <pre id="log"></pre>
+            </div>
+        </aside>
+
+        <main>
+            <div id="cesiumContainer"></div>
+
+            <div class="place hidden" id="place">
+                <div class="card-h">放置 <span id="placeInfo"></span></div>
+                <div class="result" id="result"></div>
+                <div class="field"><label>经度</label><input id="lon" type="number" step="0.000001" value="132.630260"></div>
+                <div class="field"><label>纬度</label><input id="lat" type="number" step="0.000001" value="33.973000"></div>
+                <div class="field"><label>高度 m</label><input id="height" type="number" step="1" value="0"></div>
+                <div class="field"><label>朝向 °</label><input id="heading" type="number" step="1" value="0"></div>
+                <div class="field"><label>俯仰 °</label><input id="pitch" type="number" step="1" value="0"></div>
+                <div class="field"><label>翻滚 °</label><input id="roll" type="number" step="1" value="0"></div>
+                <div class="field"><label>缩放</label><input id="scale" type="number" step="0.1" value="1"></div>
+                <div class="actions">
+                    <button id="btnApply" class="act">应用</button>
+                    <button id="btnFly" class="act">定位</button>
+                    <button id="btnGround" class="act">贴地</button>
+                    <button id="btnExport" class="act wide" style="background:rgba(46,160,90,.85);border-color:rgba(120,230,160,.5)">导出 tileset.json</button>
+                </div>
+            </div>
+
+            <div id="status">左侧选一个 PLY，点「开始转换」</div>
+        </main>
+    </div>
+
+    <script>
+        Cesium.Ion.defaultAccessToken =
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJiZmFjOTc4Mi04OWY1LTQ4MGYtODM1MS0wZDRlMzBmNGFkZmQiLCJpZCI6MjAxODczLCJpYXQiOjE3MTA0MDQ4Njd9.GlUOXdcK61TYTPqESM8Zc-nETYXJW7PVP66elayPQeY';
+
+        const $ = id => document.getElementById(id);
+        const logEl = $('log');
+        const statusEl = $('status');
+
+        /* ==================== 地图 ==================== */
+        const viewer = new Cesium.Viewer('cesiumContainer', {
+            animation: false,
+            timeline: false,
+            baseLayerPicker: false,
+            geocoder: false,
+            homeButton: true,
+            sceneModePicker: false,
+            navigationHelpButton: false,
+            infoBox: false,
+            selectionIndicator: false,
+            terrainProvider: new Cesium.EllipsoidTerrainProvider(),
+        });
+        viewer._cesiumWidget._creditContainer.style.display = 'none';
+        const scene = viewer.scene;
+        scene.globe.depthTestAgainstTerrain = true;
+        scene.fog.enabled = false;
+
+        /* ==================== 日志 / 状态 ==================== */
+        function setStatus(text, isError = false) {
+            statusEl.textContent = text;
+            statusEl.classList.toggle('error', isError);
+        }
+
+        function log(line, kind) {
+            const span = document.createElement('span');
+            span.textContent = line + '\n';
+            if (!kind) {
+                if (/^\[ok\]/.test(line)) kind = 'ok';
+                else if (/^\[warn\]|warn/i.test(line)) kind = 'warn';
+                else if (/^\[error\]|error/i.test(line)) kind = 'err';
+                else if (/^\[info\]/.test(line)) kind = 'dim';
+            }
+            if (kind) span.className = kind;
+            logEl.appendChild(span);
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        $('btnClearLog').addEventListener('click', () => { logEl.textContent = ''; });
+
+        /* ==================== 进度 ==================== */
+        const bar = $('bar');
+        const stageEl = $('stage');
+        const elapsedEl = $('elapsed');
+        let progress = 0;
+        let creepTimer = null;
+        let startedAt = 0;
+
+        function setProgress(p, label) {
+            progress = Math.max(0, Math.min(1, p));
+            bar.style.width = (progress * 100).toFixed(1) + '%';
+            if (label) stageEl.textContent = label;
+        }
+
+        function startTimer() {
+            startedAt = Date.now();
+            clearInterval(creepTimer);
+            creepTimer = setInterval(() => {
+                // 长时间无日志的阶段让它缓慢爬，最多爬到 0.97
+                if (progress < 0.97) setProgress(progress + 0.0015);
+                const s = Math.floor((Date.now() - startedAt) / 1000);
+                elapsedEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+            }, 400);
+        }
+
+        function stopTimer() {
+            clearInterval(creepTimer);
+            creepTimer = null;
+        }
+
+        /* 从 CLI 的日志里推断阶段 */
+        function updateStageFromLine(line) {
+            let m;
+            if ((m = line.match(/scan (\d)\/4/))) {
+                const n = Number(m[1]);
+                setProgress(0.05 + (n - 1) * 0.11, `扫描几何 ${n}/4`);
+            } else if (/scan_positions done/.test(line)) {
+                setProgress(0.18, '构建瓦片树');
+            } else if (/build_tiling_tree done/.test(line)) {
+                setProgress(0.28, '分块');
+            } else if (/partition done/.test(line)) {
+                setProgress(0.4, '生成 LOD 瓦片');
+            } else if (/build_tiles done/.test(line)) {
+                setProgress(0.9, '写 tileset.json');
+            } else if (/write_tileset done/.test(line)) {
+                setProgress(0.96, '收尾');
+            } else if (/^\[ok\] output completed/.test(line)) {
+                setProgress(1, '完成');
+            } else if (/reading PLY|scanning PLY header/.test(line)) {
+                setProgress(0.03, '解析 PLY 头部');
+            }
+        }
+
+        /* ==================== PLY 列表 ==================== */
+        let files = [];
+        let modelsRoot = '';
+
+        function fmtSize(bytes) {
+            if (bytes > 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+            if (bytes > 1024) return (bytes / 1024).toFixed(0) + ' KB';
+            return bytes + ' B';
+        }
+
+        async function loadPlyList() {
+            $('plyMeta').textContent = '读取中…';
+            try {
+                const res = await fetch('/api/plys', { cache: 'no-store' });
+                const data = await res.json();
+                files = data.files || [];
+                modelsRoot = data.models || '';
+                const sel = $('plySelect');
+                sel.innerHTML = '';
+                if (!files.length) {
+                    sel.innerHTML = '<option value="">（demo/models 下没有 PLY）</option>';
+                    $('plyMeta').textContent = '把 PLY 放进 demo/models，或直接粘贴绝对路径';
+                    return;
+                }
+                for (const f of files) {
+                    const opt = document.createElement('option');
+                    opt.value = f.path;
+                    opt.textContent = `${f.name}  (${fmtSize(f.size)})`;
+                    sel.appendChild(opt);
+                }
+                selectFile(files[0].path);
+            } catch (e) {
+                $('plyMeta').textContent = '读取失败：' + e.message;
+            }
+        }
+
+        function selectFile(p) {
+            const f = files.find(x => x.path === p);
+            $('plyPath').value = p || '';
+            if (f) {
+                $('plyMeta').textContent = `${f.path}\n${fmtSize(f.size)} · ${new Date(f.mtime).toLocaleString('zh-CN')}`;
+            } else {
+                $('plyMeta').textContent = p ? '（手填路径）' : '—';
+            }
+            if (p) {
+                const base = p.replace(/\\/g, '/').split('/').pop().replace(/\.ply$/i, '');
+                const dir = p.replace(/\\/g, '/').replace(/\/[^/]+$/, '');
+                // 工作区外的 PLY，输出统一放到 demo/models 下，服务只托管工作区
+                const inWorkspace = modelsRoot && dir.toLowerCase().startsWith(modelsRoot.toLowerCase());
+                $('outDir').value = (inWorkspace ? dir : modelsRoot) + '/' + base + '_tiles';
+            }
+            $('btnConvert').disabled = !p || busy;
+        }
+
+        $('plySelect').addEventListener('change', e => selectFile(e.target.value));
+        $('plyPath').addEventListener('change', e => selectFile(e.target.value.trim()));
+        $('btnRefresh').addEventListener('click', loadPlyList);
+
+        $('btnAdv').addEventListener('click', () => {
+            $('btnAdv').classList.toggle('open');
+            $('adv').classList.toggle('open');
+        });
+
+        /* ==================== 转换 ==================== */
+        let busy = false;
+        let abortCtrl = null;
+
+        function setBusy(on) {
+            busy = on;
+            $('btnConvert').disabled = on || !$('plyPath').value.trim();
+            $('btnCancel').disabled = !on;
+            $('plySelect').disabled = on;
+            $('plyPath').disabled = on;
+            $('outDir').disabled = on;
+        }
+
+        function collectOptions() {
+            const num = id => {
+                const v = $(id).value.trim();
+                return v === '' ? null : Number(v);
+            };
+            return {
+                memoryBudget: num('optMem'),
+                sh: $('optSh').value,
+                opacityFilter: num('optOpacity'),
+                maxDepth: num('optDepth'),
+                maxLeafLimit: num('optLeaf'),
+                lodMultiplier: $('optLod').value,
+                samplingRatePerLevel: num('optSampling'),
+            };
+        }
+
+        async function startConvert() {
+            if (busy) return;
+
+            const input = $('plyPath').value.trim();
+            const output = $('outDir').value.trim();
+            if (!input) return;
+            if (!output) {
+                setStatus('请填写输出目录', true);
+                return;
+            }
+
+            // 输出目录已存在时先确认：转换器会先删掉目录再重建，别把摆好位置的瓦片冲掉
+            try {
+                const info = await fetch('/api/inspect?path=' + encodeURIComponent(output)).then(r => r.json());
+                if (info.exists) {
+                    const msg = info.hasTransform
+                        ? `输出目录已存在，里面的 tileset.json 已经带摆放位置。\n继续转换会清空重建，需要重新摆位置。\n\n${output}\n\n继续？`
+                        : `输出目录已存在（${info.entries} 项），转换会清空重建。\n\n${output}\n\n继续？`;
+                    if (!window.confirm(msg)) return;
+                }
+            } catch { /* 检查失败就直接转 */ }
+
+            setBusy(true);
+            logEl.textContent = '';
+            setProgress(0.01, '启动转换器');
+            setStatus('正在转换…');
+            startTimer();
+            log('$ 3dgs-ply-3dtiles-converter ' + input, 'dim');
+
+            abortCtrl = new AbortController();
+
+            try {
+                const res = await fetch('/api/convert', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ input, output, options: collectOptions() }),
+                    signal: abortCtrl.signal,
+                });
+
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({ error: 'HTTP ' + res.status }));
+                    throw new Error(err.error || ('HTTP ' + res.status));
+                }
+
+                const reader = res.body.getReader();
+                const decoder = new TextDecoder();
+                let buf = '';
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    buf += decoder.decode(value, { stream: true });
+                    let idx;
+                    while ((idx = buf.indexOf('\n')) >= 0) {
+                        const raw = buf.slice(0, idx).trim();
+                        buf = buf.slice(idx + 1);
+                        if (!raw) continue;
+                        let msg;
+                        try { msg = JSON.parse(raw); } catch { continue; }
+                        handleMessage(msg);
+                    }
+                }
+            } catch (e) {
+                if (e.name === 'AbortError') {
+                    log('[warn] 已取消', 'warn');
+                } else {
+                    log('[error] ' + e.message, 'err');
+                    setStatus('转换失败：' + e.message, true);
+                }
+            } finally {
+                abortCtrl = null;
+                setBusy(false);
+                stopTimer();
+            }
+        }
+
+        function handleMessage(msg) {
+            if (msg.type === 'log') {
+                log(msg.line);
+                updateStageFromLine(msg.line);
+                return;
+            }
+
+            if (msg.type === 'start') {
+                log('[info] 输出 → ' + msg.output, 'dim');
+                return;
+            }
+
+            if (msg.type === 'error') {
+                log('[error] ' + msg.message, 'err');
+                setStatus('转换失败：' + msg.message, true);
+                setProgress(1, '失败');
+                return;
+            }
+
+            if (msg.type === 'cancelled') {
+                log('[warn] 任务已中断', 'warn');
+                setStatus('已取消');
+                setProgress(0, '已取消');
+                return;
+            }
+
+            if (msg.type === 'done') {
+                setProgress(1, '完成');
+                const secs = msg.timings ? (msg.timings.total_ms / 1000).toFixed(1) : '?';
+                log(`[ok] ${msg.tiles} 个瓦片 · ${fmtSize(msg.bytes)} · 用时 ${secs}s` +
+                    (msg.removedTmp ? ' · 已清理临时目录' : (msg.tmpLeft ? ' · 临时目录未清理（可手动删 .tmp-ply-partitions）' : '')), 'ok');
+                setStatus(
+                    `转换完成\n` +
+                    `splat ${msg.splats ? msg.splats.toLocaleString() : '?'} / 输入 ${msg.inputSplats ? msg.inputSplats.toLocaleString() : '?'}\n` +
+                    `${msg.levels || '?'} 级 LOD · ${msg.tiles} 个瓦片 · ${fmtSize(msg.bytes)}\n` +
+                    `${msg.rel}/tileset.json`
+                );
+                $('result').textContent =
+                    `${msg.tiles} 瓦片 · ${fmtSize(msg.bytes)} · ${secs}s · splat ${msg.splats ? msg.splats.toLocaleString() : '?'}`;
+                loadTileset(msg.url);
+            }
+        }
+
+        $('btnConvert').addEventListener('click', startConvert);
+
+        $('btnCancel').addEventListener('click', async () => {
+            try { await fetch('/api/cancel', { method: 'POST' }); } catch { /* ignore */ }
+            if (abortCtrl) abortCtrl.abort();
+        });
+
+        /* ==================== 预览 + 放置 ==================== */
+        let tileset = null;
+        let sourceTileset = null;
+        let baked = { lon: 0, lat: 0, height: 0, heading: 0, pitch: 0, roll: 0, scale: 1, hasTransform: false };
+        let currentUrl = '';
+        const PLACE_KEY = 'ply2tiles-last-placement';
+
+        const state = { lon: 132.63026, lat: 33.973, height: 0, heading: 0, pitch: 0, roll: 0, scale: 1 };
+
+        function readInputs() {
+            state.lon = parseFloat($('lon').value) || 0;
+            state.lat = parseFloat($('lat').value) || 0;
+            state.height = parseFloat($('height').value) || 0;
+            state.heading = parseFloat($('heading').value) || 0;
+            state.pitch = parseFloat($('pitch').value) || 0;
+            state.roll = parseFloat($('roll').value) || 0;
+            state.scale = parseFloat($('scale').value) || 1;
+        }
+
+        function writeInputs() {
+            $('lon').value = state.lon.toFixed(6);
+            $('lat').value = state.lat.toFixed(6);
+            $('height').value = state.height.toFixed(1);
+            $('heading').value = (state.heading || 0).toFixed(0);
+            $('pitch').value = (state.pitch || 0).toFixed(0);
+            $('roll').value = (state.roll || 0).toFixed(0);
+            $('scale').value = state.scale;
+        }
+
+        /**
+         * ENU(经度,纬度,高度) × Rz(heading) · Rx(pitch) · Ry(roll) × 均匀缩放
+         *
+         * 从右往左作用：先绕局部 Y 翻滚，再绕局部 X 俯仰，最后绕局部 Z 摆朝向。
+         * 模型局部 Z 向上、Y 朝前：
+         *   heading 0 = 朝北，正值顺时针（俯视）；
+         *   pitch 正 = 前端抬起；
+         *   roll  正 = 右侧下压（右倾）。
+         * 只有 heading 时等价于 Matrix3.fromRotationZ(heading)，与旧版一致。
+         */
+        function buildModelMatrix({ lon, lat, height, heading, pitch, roll, scale }) {
+            const enu = Cesium.Transforms.eastNorthUpToFixedFrame(
+                Cesium.Cartesian3.fromDegrees(lon, lat, height)
+            );
+            const rot = Cesium.Matrix3.multiply(
+                Cesium.Matrix3.multiply(
+                    Cesium.Matrix3.fromRotationZ(Cesium.Math.toRadians(heading || 0)),
+                    Cesium.Matrix3.fromRotationX(Cesium.Math.toRadians(pitch || 0)),
+                    new Cesium.Matrix3()
+                ),
+                Cesium.Matrix3.fromRotationY(Cesium.Math.toRadians(roll || 0)),
+                new Cesium.Matrix3()
+            );
+            const rotM = Cesium.Matrix4.fromRotationTranslation(rot);
+            const scaleM = Cesium.Matrix4.fromUniformScale(scale);
+            return Cesium.Matrix4.multiply(
+                enu,
+                Cesium.Matrix4.multiply(rotM, scaleM, new Cesium.Matrix4()),
+                new Cesium.Matrix4()
+            );
+        }
+
+        function decomposeTransform(arr) {
+            const m = Cesium.Matrix4.fromArray(arr, 0, new Cesium.Matrix4());
+            const translation = Cesium.Matrix4.getTranslation(m, new Cesium.Cartesian3());
+            const carto = Cesium.Cartographic.fromCartesian(translation);
+
+            // ① 3×3 部分 + 第一条基向量长度作缩放
+            const rot = Cesium.Matrix4.getMatrix3(m, new Cesium.Matrix3());
+            const col0 = Cesium.Matrix3.getColumn(rot, 0, new Cesium.Cartesian3());
+            const scale = Cesium.Cartesian3.magnitude(col0) || 1;
+            const unit = Cesium.Matrix3.multiplyByScalar(rot, 1 / scale, new Cesium.Matrix3());
+
+            // ② 变换在 ECEF 里，先转到该点 ENU 局部帧：local = transpose(ENU) · rot
+            const enuF = Cesium.Transforms.eastNorthUpToFixedFrame(translation);
+            const enuRot = Cesium.Matrix4.getMatrix3(enuF, new Cesium.Matrix3());
+            const local = Cesium.Matrix3.multiply(
+                Cesium.Matrix3.transpose(enuRot, new Cesium.Matrix3()),
+                unit,
+                new Cesium.Matrix3()
+            );
+
+            // ③ R = Rz(h)·Rx(p)·Ry(r)，Matrix3 列主序（r + c*3）
+            const clamp = v => Math.max(-1, Math.min(1, v));
+            const pitch = Math.asin(clamp(local[5]));
+            const roll = Math.atan2(-local[2], local[8]);
+            const heading = Math.atan2(-local[3], local[4]);
+
+            return {
+                lon: Cesium.Math.toDegrees(carto.longitude),
+                lat: Cesium.Math.toDegrees(carto.latitude),
+                height: carto.height,
+                heading: Cesium.Math.toDegrees(heading),
+                pitch: Cesium.Math.toDegrees(pitch),
+                roll: Cesium.Math.toDegrees(roll),
+                scale,
+                hasTransform: true,
+            };
+        }
+
+        async function loadTileset(url) {
+            if (!url) return;
+            currentUrl = url;
+
+            try {
+                const res = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
+                sourceTileset = await res.json();
+            } catch (e) {
+                setStatus('读取 tileset.json 失败：' + e.message, true);
+                return;
+            }
+
+            const t = sourceTileset.root && sourceTileset.root.transform;
+            baked = (Array.isArray(t) && t.length === 16)
+                ? decomposeTransform(t)
+                : { lon: 0, lat: 0, height: 0, heading: 0, pitch: 0, roll: 0, scale: 1, hasTransform: false };
+
+            if (baked.hasTransform) {
+                Object.assign(state, baked);
+            } else {
+                // 没有烘焙位置时，沿用上一次的摆放位置（新模型多半是同一片区域）
+                let last = null;
+                try { last = JSON.parse(localStorage.getItem(PLACE_KEY) || 'null'); } catch { /* ignore */ }
+                if (last) Object.assign(state, last);
+            }
+            writeInputs();
+
+            if (tileset) {
+                scene.primitives.remove(tileset);
+                tileset = null;
+            }
+
+            try {
+                tileset = await Cesium.Cesium3DTileset.fromUrl(url, {
+                    maximumScreenSpaceError: 16,
+                    dynamicScreenSpaceError: false,
+                    cullWithChildrenBounds: true,
+                });
+                tileset.tileFailed.addEventListener(e => console.warn('瓦片失败：', e.url, e.message));
+                scene.primitives.add(tileset);
+                await tileset.readyPromise;
+
+                $('place').classList.remove('hidden');
+                $('placeInfo').textContent = baked.hasTransform ? '文件已带位置' : '文件无位置';
+                applyMatrix();
+                flyToTileset();
+            } catch (e) {
+                console.error(e);
+                setStatus('预览加载失败：' + e.message, true);
+            }
+        }
+
+        function applyMatrix({ fly = false } = {}) {
+            if (!tileset) return;
+            readInputs();
+            if (!(state.scale > 0)) {
+                setStatus('缩放必须大于 0', true);
+                return;
+            }
+
+            const desired = buildModelMatrix(state);
+            if (baked.hasTransform) {
+                const inv = Cesium.Matrix4.inverse(buildModelMatrix(baked), new Cesium.Matrix4());
+                tileset.modelMatrix = Cesium.Matrix4.multiply(desired, inv, new Cesium.Matrix4());
+            } else {
+                tileset.modelMatrix = desired;
+            }
+
+            try { localStorage.setItem(PLACE_KEY, JSON.stringify(state)); } catch { /* ignore */ }
+
+            const dirty = !baked.hasTransform ||
+                Math.abs(state.lon - baked.lon) > 1e-9 ||
+                Math.abs(state.lat - baked.lat) > 1e-9 ||
+                Math.abs(state.height - baked.height) > 0.01 ||
+                Math.abs(state.heading - (baked.heading || 0)) > 0.01 ||
+                Math.abs(state.pitch - (baked.pitch || 0)) > 0.01 ||
+                Math.abs(state.roll - (baked.roll || 0)) > 0.01 ||
+                Math.abs(state.scale - baked.scale) > 0.001;
+
+            setStatus(
+                `当前位置\n经度 ${state.lon.toFixed(6)}  纬度 ${state.lat.toFixed(6)}  高度 ${state.height.toFixed(0)}m\n` +
+                `朝向 ${state.heading.toFixed(0)}°  俯仰 ${state.pitch.toFixed(0)}°  翻滚 ${state.roll.toFixed(0)}°  缩放 ${state.scale}\n` +
+                (baked.hasTransform
+                    ? (dirty ? '⚠ 与 tileset.json 不同，点「导出」写回文件' : '✓ 与 tileset.json 一致')
+                    : '⚠ tileset.json 无位置，点「导出」写入')
+            );
+            if (fly) flyToTileset();
+        }
+
+        function flyToTileset() {
+            if (!tileset) return;
+            const sphere = tileset.boundingSphere;
+            viewer.camera.flyToBoundingSphere(sphere, {
+                duration: 1.4,
+                offset: new Cesium.HeadingPitchRange(
+                    0, Cesium.Math.toRadians(-32), Math.max(sphere.radius * 2.2, 40)
+                ),
+            });
+        }
+
+        async function exportTileset() {
+            if (!sourceTileset) {
+                setStatus('还没有可导出的 tileset.json', true);
+                return;
+            }
+            readInputs();
+
+            const out = JSON.parse(JSON.stringify(sourceTileset));
+            out.root.transform = Cesium.Matrix4.toArray(buildModelMatrix(state), new Array(16));
+            const text = JSON.stringify(out);
+
+            let written = false;
+            if (window.showSaveFilePicker) {
+                try {
+                    const handle = await window.showSaveFilePicker({
+                        suggestedName: 'tileset.json',
+                        types: [{ description: '3D Tiles tileset', accept: { 'application/json': ['.json'] } }],
+                    });
+                    const w = await handle.createWritable();
+                    await w.write(text);
+                    await w.close();
+                    written = true;
+                } catch (e) {
+                    if (e && e.name === 'AbortError') { setStatus('已取消导出'); return; }
+                }
+            }
+            if (!written) {
+                const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'tileset.json';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 5000);
+            }
+
+            baked = { ...state, hasTransform: true };
+            sourceTileset = out;
+            $('placeInfo').textContent = '文件已带位置';
+            tileset.modelMatrix = Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY, new Cesium.Matrix4());
+            setStatus(written ? '✓ 已写入 tileset.json' : '✓ 已下载 tileset.json，覆盖到瓦片目录即可');
+        }
+
+        $('btnApply').addEventListener('click', () => applyMatrix());
+        $('btnFly').addEventListener('click', flyToTileset);
+        $('btnExport').addEventListener('click', exportTileset);
+
+        $('btnGround').addEventListener('click', async () => {
+            readInputs();
+            try {
+                const carto = Cesium.Cartographic.fromDegrees(state.lon, state.lat);
+                const [s] = await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, [carto]);
+                state.height = s.height || 0;
+                writeInputs();
+                applyMatrix();
+            } catch (e) {
+                setStatus('取样地形失败：' + e.message, true);
+            }
+        });
+
+        ['lon', 'lat', 'height', 'heading', 'pitch', 'roll', 'scale'].forEach(id => {
+            $(id).addEventListener('change', () => applyMatrix());
+        });
+
+        window.tileset = () => tileset;
+        window.applyMatrix = applyMatrix;
+        window.loadTileset = loadTileset;
+        window.buildModelMatrix = buildModelMatrix;
+        window.decomposeTransform = decomposeTransform;
+
+        /* ==================== 启动 ==================== */
+        loadPlyList();
+        viewer.camera.setView({
+            destination: Cesium.Cartesian3.fromDegrees(132.63, 33.97, 12000),
+            orientation: { heading: 0, pitch: Cesium.Math.toRadians(-70), roll: 0 },
+        });
+    </script>
+</body>
+
+</html>
