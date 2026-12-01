@@ -73,6 +73,24 @@
             color: #7d8797;
         }
 
+        .brand-link {
+            margin-left: auto;
+            flex: 0 0 auto;
+            padding: 5px 9px;
+            font-size: 11px;
+            color: #9fc4ff;
+            text-decoration: none;
+            white-space: nowrap;
+            background: rgba(48, 120, 220, .16);
+            border: 1px solid rgba(120, 180, 255, .32);
+            border-radius: 6px;
+        }
+
+        .brand-link:hover {
+            background: rgba(64, 140, 240, .3);
+            color: #cfe2ff;
+        }
+
         .card {
             padding: 12px;
             background: #1a1f28;
@@ -399,6 +417,7 @@
                     <b>PLY → 3D Tiles</b>
                     <span>高斯泼溅转瓦片 · 边转边看</span>
                 </div>
+                <a class="brand-link" href="/__viewer/" target="_blank" title="打开查看器">查看器 ↗</a>
             </div>
 
             <div class="card">
@@ -476,6 +495,7 @@
                     <button id="btnFly" class="act">定位</button>
                     <button id="btnGround" class="act">贴地</button>
                     <button id="btnExport" class="act wide" style="background:rgba(46,160,90,.85);border-color:rgba(120,230,160,.5)">导出 tileset.json</button>
+                    <button id="btnViewer" class="act wide">在查看器中打开 ↗</button>
                 </div>
             </div>
 
@@ -828,7 +848,7 @@
             $('heading').value = (state.heading || 0).toFixed(0);
             $('pitch').value = (state.pitch || 0).toFixed(0);
             $('roll').value = (state.roll || 0).toFixed(0);
-            $('scale').value = state.scale;
+            $('scale').value = Number(state.scale.toFixed(4));
         }
 
         /**
@@ -902,7 +922,7 @@
         }
 
         async function loadTileset(url) {
-            if (!url) return;
+            if (!url) return false;
             currentUrl = url;
 
             try {
@@ -910,7 +930,7 @@
                 sourceTileset = await res.json();
             } catch (e) {
                 setStatus('读取 tileset.json 失败：' + e.message, true);
-                return;
+                return false;
             }
 
             const t = sourceTileset.root && sourceTileset.root.transform;
@@ -947,9 +967,11 @@
                 $('placeInfo').textContent = baked.hasTransform ? '文件已带位置' : '文件无位置';
                 applyMatrix();
                 flyToTileset();
+                return true;
             } catch (e) {
                 console.error(e);
                 setStatus('预览加载失败：' + e.message, true);
+                return false;
             }
         }
 
@@ -1009,11 +1031,29 @@
             readInputs();
 
             const out = JSON.parse(JSON.stringify(sourceTileset));
+            out.root = out.root || {};
             out.root.transform = Cesium.Matrix4.toArray(buildModelMatrix(state), new Array(16));
             const text = JSON.stringify(out);
 
             let written = false;
-            if (window.showSaveFilePicker) {
+            let note = '';
+
+            // 优先让服务端直接写回当前 tileset.json，省掉手动覆盖文件
+            try {
+                const res = await fetch('/api/save-tileset', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path: currentUrl, tileset: out }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+                written = true;
+                note = data.backup ? `，原件备份为 ${data.backup}` : '';
+            } catch (e) {
+                console.warn('服务端写回失败，改用浏览器另存：', e);
+            }
+
+            if (!written && window.showSaveFilePicker) {
                 try {
                     const handle = await window.showSaveFilePicker({
                         suggestedName: 'tileset.json',
@@ -1036,18 +1076,35 @@
                 a.click();
                 a.remove();
                 setTimeout(() => URL.revokeObjectURL(url), 5000);
+                note = '（已下载，请覆盖到瓦片目录）';
             }
 
             baked = { ...state, hasTransform: true };
             sourceTileset = out;
             $('placeInfo').textContent = '文件已带位置';
-            tileset.modelMatrix = Cesium.Matrix4.clone(Cesium.Matrix4.IDENTITY, new Cesium.Matrix4());
-            setStatus(written ? '✓ 已写入 tileset.json' : '✓ 已下载 tileset.json，覆盖到瓦片目录即可');
+
+            // 文件内容变了，重新加载一次，保证画面与文件严格一致
+            // （只把 modelMatrix 置单位矩阵会让视图弹回文件里的旧位置）
+            try { localStorage.removeItem(PLACE_KEY); } catch { /* ignore */ }
+            const ok = await loadTileset(currentUrl);
+            if (ok) {
+                setStatus(written
+                    ? '✓ 已写入 tileset.json' + note
+                    : '✓ 已下载 tileset.json，覆盖到瓦片目录即可');
+            }
         }
 
         $('btnApply').addEventListener('click', () => applyMatrix());
         $('btnFly').addEventListener('click', flyToTileset);
         $('btnExport').addEventListener('click', exportTileset);
+
+        $('btnViewer').addEventListener('click', () => {
+            if (!currentUrl) {
+                setStatus('还没有加载瓦片，先转换一个 PLY', true);
+                return;
+            }
+            window.open('/__viewer/?tileset=' + encodeURIComponent(currentUrl), '_blank');
+        });
 
         $('btnGround').addEventListener('click', async () => {
             readInputs();

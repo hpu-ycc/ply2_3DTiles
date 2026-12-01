@@ -2,6 +2,8 @@
 
 把 3D Gaussian Splatting 的 `.ply` 转成 3D Tiles 的本地小工具。**边转边看**：左边选文件、调参数、看日志，右边 Cesium 里直接预览，转完还能顺手把位置摆好、把矩阵写进 `tileset.json`。
 
+另外带一个**独立查看器**（`/__viewer/`）：自动列出 `models/` 下所有瓦片集，选一个就能看、能摆位置、能一键把矩阵写回文件。给不转模型、只想调位置或验收成果的场景用。
+
 转换内核用 npm 包 [`3dgs-ply-3dtiles-converter`](https://www.npmjs.com/package/3dgs-ply-3dtiles-converter)，预览用 npm 包 `cesium`（1.147，支持 `KHR_gaussian_splatting`）。**两者都通过 `npm install` 装到本地 `node_modules`**，不依赖任何全局安装，也不依赖别的项目目录。
 
 ---
@@ -26,7 +28,8 @@ Windows 上更省事：**双击 `start.bat`**（首次会自动 `npm install`，
 ```
 ply2tiles/
 ├── server.mjs          本地服务：静态托管 + 转换 API（零运行时依赖）
-├── index.html          界面本体（Cesium 预览 + 放置面板）
+├── index.html          转换界面（Cesium 预览 + 放置面板）
+├── viewer.html         独立查看器（选瓦片集 / 摆位置 / 写回 tileset.json）
 ├── package.json        依赖：转换器 + Cesium
 ├── start.bat           Windows 一键启动（无依赖时自动安装）
 ├── models/             默认的 PLY 目录（可用 --models 改）
@@ -67,6 +70,8 @@ PLY：  D:\webGIS\ply2tiles\models
 
 ## 界面
 
+页面顶部左侧标题栏右边有个 **`查看器 ↗`**，新窗口打开独立查看器（见后面的「查看器」一节）。
+
 ### 左侧
 
 | 区块 | 内容 |
@@ -82,7 +87,7 @@ PLY：  D:\webGIS\ply2tiles\models
 | 元素 | 作用 |
 | --- | --- |
 | 地图 | Cesium 预览，鼠标拖拽/滚轮 |
-| 放置面板（右上） | 经度 / 纬度 / 高度 / 朝向 / 俯仰 / 翻滚 / 缩放 + 应用、定位、贴地、导出 tileset.json |
+| 放置面板（右上） | 经度 / 纬度 / 高度 / 朝向 / 俯仰 / 翻滚 / 缩放 + 应用、定位、贴地、导出 tileset.json、在查看器中打开 |
 | 状态栏（左下） | 当前坐标 + `✓ 与 tileset.json 一致` / `⚠ 与 tileset.json 不同，点「导出」写回文件` |
 
 放置面板标题显示 **`文件已带位置`**（`tileset.json` 里有 `root.transform`，数值由矩阵反解）或 **`文件无位置`**（新转出来的局部坐标，会沿用上一次的摆放位置，方便同一片区域连续对齐）。
@@ -96,7 +101,7 @@ PLY：  D:\webGIS\ply2tiles\models
 3. 需要就展开高级参数。
 4. 点「开始转换」，看进度和日志。
 5. 自动预览，用放置面板调位置/角度/缩放。
-6. 点「导出 tileset.json」把矩阵烘焙进文件——**不导出就换台机器打开会回到原位**。
+6. 点「导出 tileset.json」，矩阵**直接写回磁盘上那个文件**（服务端写入，不用手动拖；保存完会自动重载一次）。**不导出就换台机器打开会回到原位**。
 
 ---
 
@@ -160,6 +165,46 @@ ENU(经度, 纬度, 高度) × Rz(朝向) · Rx(俯仰) · Ry(翻滚) × 均匀�
 
 ---
 
+## 查看器（/__viewer/）
+
+不转模型、只想看瓦片或调位置时用这个，从 3dgs 项目里的 `nakajima-3dtiles.html` 移植过来。
+
+打开方式：
+
+- 转换界面左上角点 **`查看器 ↗`**
+- 转换完成后点放置面板里的 **`在查看器中打开 ↗`**（会自动带上刚转好的那个瓦片集）
+- 直接访问 `http://127.0.0.1:8130/__viewer/`
+
+地址栏的 `?tileset=` 参数指定看哪个瓦片集，值就是工作区里的 URL 路径：
+
+```
+http://127.0.0.1:8130/__viewer/?tileset=/models/nakajima_tiles/tileset.json
+```
+
+不带参数时按 `/api/tilesets` 的顺序选第一个。
+
+### 面板
+
+| 元素 | 说明 |
+| --- | --- |
+| 瓦片集下拉 | 递归扫 `--models` 目录（深度 3）下所有 `tileset.json`，标注 `已带位置` / `无位置` 和文件大小；`↻` 重新扫描 |
+| 七个参数 | 和转换界面完全一致（经纬度 / 高度 / 朝向 / 俯仰 / 翻滚 / 缩放），改完立即生效 |
+| 点选放置 | 在地球上点一下，把模型摆到那个位置 |
+| 贴地 | 同上，椭球地形下等于高度清零 |
+| 定位 / 隐藏 / 重载 | 飞到模型、切换显隐、重新拉取瓦片 |
+| 重置为文件位置 | 丢掉临时调整，回到 `tileset.json` 里的值 |
+| 保存位置到 tileset.json | **直接写回磁盘**，不需要手动覆盖文件 |
+
+### 和旧版的三个差别
+
+1. **瓦片集不写死**。旧版 `TILESET_URL` 是常量，换模型要改代码；现在从接口拿列表，`?tileset=` 也能指定。
+2. **保存走服务端**。`POST /api/save-tileset` 直接写回原文件，先用临时文件再 rename，避免写一半；第一次覆盖前如果原文件还没有 `transform`，会自动留一份 `tileset.original.json`。浏览器不支持时退回「另存为 / 下载」。
+3. **保存后自动重载**。旧版保存后把 `modelMatrix` 置为单位矩阵，但页面上那个 tileset 对象内部还挂着**旧文件**的 `root.transform`，二次导出时画面会弹回旧位置。现在保存完重新 `loadTileset()`，画面和文件严格一致。
+
+> 文件里没有 `root.transform` 时，初始位置取**当前相机中心**（高度 0），面板会提示「点保存写入」。调整过的值按瓦片集分别存在 `localStorage`（`ply2tiles-viewer:<url>`），没保存也不会因为刷新丢掉。
+
+---
+
 ## 常见问题
 
 **端口被占用**
@@ -209,17 +254,23 @@ taskkill /PID <PID> /F
 | `GET /api/inspect?path=` | 目录是否存在、是否瓦片目录、是否已带 transform、体积 |
 | `POST /api/convert` | `{ input, output, options }`，返回 NDJSON 流（`start`/`log`/`done`/`error`/`cancelled`） |
 | `POST /api/cancel` | 杀掉当前转换子进程 |
+| `GET /api/tilesets` | 递归列出 `--models` 下的 `tileset.json`：`url` / 目录名 / 是否已带 transform / 大小 |
+| `POST /api/save-tileset` | `{ path, tileset }`，把 16 个数的 `root.transform` 写回该文件（先临时文件再 rename） |
 | `GET /__tool/` | 转换界面 |
+| `GET /__viewer/` | 独立查看器 |
 | `GET /cesium/*` | `node_modules/cesium/Build/Cesium` |
 | 其他路径 | 静态托管 `--root` |
 
 同一时刻只允许一个转换任务（再点返回 409）；输入必须是存在的 `.ply`；输出必须在工作区内。
 
+`/api/save-tileset` 的三条校验：`path` 必须以 `tileset.json` 结尾、必须落在工作区内（`/models/x` 这种前导斜杠按「相对工作区」解释，不会跑到 `D:\models\`）、`root.transform` 必须正好 16 个数。
+
 ---
 
-## 实现上的四个坑（改代码前必看）
+## 实现上的五个坑（改代码前必看）
 
 1. **Cesium 1.147 里 `new Cesium.Matrix4(...16 个数)` 已失效**，会静默返回单位矩阵。反解 `root.transform` 必须用 `Cesium.Matrix4.fromArray(arr, 0, new Cesium.Matrix4())`。
 2. **不要手动缩放 `geometricError`**。Cesium 的 `updateGeometricErrorScale` 会按 `computedTransform` 最大缩放自动乘，手工再乘一次会让远处不细化。
 3. **反解 `root.transform` 必须先转回局部 ENU 帧**。`transform` 是 ECEF，直接解欧拉角会得到无意义结果。正确做法：`local = transpose(ENU旋转) · (3×3 / 缩放)`，再按列主序解 `pitch = asin(local[5])`、`roll = atan2(-local[2], local[8])`、`heading = atan2(-local[3], local[4])`。
 4. **`Matrix3.fromHeadingPitchRoll` 的 heading 与 `fromRotationZ` 反号**。用它构造会让已有的 146° 变成 -146°，所以这里手工组合 `Rz·Rx·Ry`。
+5. **`tileset.json` 绝对不能走浏览器缓存**。保存位置后会立刻重新 `fromUrl()` 加载，如果服务端给 `.json` 发了 `max-age`，Cesium 拿到的是旧文件，画面会停在旧位置（而且面板显示「✓ 一致」，很难察觉）。`serveFrom` 里对 `tileset.json` 统一发 `Cache-Control: no-store`。

@@ -9,11 +9,14 @@
 //
 // 路由：
 //   /__tool/            转换界面（本目录 index.html）
+//   /__viewer/          查看器（本目录 viewer.html，?tileset= 指定要看的瓦片集）
 //   /cesium/*           node_modules/cesium 的 Build 产物
 //   /api/plys           列出可转换的 PLY
 //   /api/inspect        检查输出目录状态
 //   /api/convert        启动转换，NDJSON 流式回传日志
 //   /api/cancel         中断当前转换
+//   /api/tilesets       列出 --models 下所有 tileset.json
+//   /api/save-tileset   把摆放位置写回 tileset.json（查看器用）
 //   其他                静态托管 --root 目录（模型、生成的瓦片都在这里）
 
 import http from 'node:http';
@@ -118,6 +121,18 @@ function insideRoot(p) {
     return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
+/**
+ * URL 路径 → 磁盘路径。
+ * 注意不能直接用 toAbs：Windows 上 path.isAbsolute('/models/x') 为 true，
+ * 会被解析成 D:\models\x 从而越界。这里把前导 / 当作「相对工作区」。
+ */
+function urlToAbs(p) {
+    const s = String(p || '').replace(/\\/g, '/').trim();
+    if (!s) return '';
+    if (/^[a-zA-Z]:\//.test(s)) return path.resolve(s);
+    return path.resolve(ROOT, s.replace(/^\/+/, ''));
+}
+
 function sendJson(res, code, obj) {
     res.writeHead(code, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -164,7 +179,47 @@ async function dirSize(dir) {
     return total;
 }
 
+/** 在 models 目录下找所有 tileset.json（最多 3 层），给查看器做列表 */
+async function findTilesets(dir, depth = 0) {
+    const out = [];
+    if (depth > 3) return out;
+
+    let entries;
+    try { entries = await fsp.readdir(dir, { withFileTypes: true }); } catch { return out; }
+
+    for (const e of entries) {
+        if (e.name.startsWith('.')) continue;
+        const full = path.join(dir, e.name);
+
+        if (e.isDirectory()) {
+            out.push(...await findTilesets(full, depth + 1));
+            continue;
+        }
+        if (e.name !== 'tileset.json') continue;
+
+        const item = {
+            name: path.basename(dir),
+            dir: path.relative(ROOT, dir).replace(/\\/g, '/'),
+            url: '/' + path.relative(ROOT, full).replace(/\\/g, '/'),
+            hasTransform: false,
+            bytes: 0,
+            mtime: 0,
+        };
+        try {
+            const st = await fsp.stat(full);
+            item.bytes = st.size;
+            item.mtime = st.mtimeMs;
+            const j = JSON.parse(await fsp.readFile(full, 'utf8'));
+            item.hasTransform = !!(j.root && Array.isArray(j.root.transform) && j.root.transform.length === 16);
+        } catch { /* 坏文件也列出来，让人能看到 */ }
+
+        out.push(item);
+    }
+    return out;
+}
+
 /* ---------------------------- 静态托管 ---------------------------- */
+
 
 /** 把一个目录挂到 URL 前缀下，拒绝越界路径 */
 async function serveFrom(res, baseDir, relPath) {
@@ -185,10 +240,13 @@ async function serveFrom(res, baseDir, relPath) {
     try {
         const st = await fsp.stat(file);
         const ext = path.extname(file).toLowerCase();
+        // tileset.json 会被反复重写（保存位置后要立刻重新加载），必须禁用缓存，
+        // 否则浏览器/Cesium 会拿到旧文件，画面停在旧位置。
+        const noStore = ext === '.html' || /tileset\.json$/i.test(file);
         res.writeHead(200, {
             'Content-Type': MIME[ext] || 'application/octet-stream',
             'Content-Length': st.size,
-            'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=60',
+            'Cache-Control': noStore ? 'no-store' : 'public, max-age=60',
         });
         fs.createReadStream(file).pipe(res);
     } catch {
@@ -394,6 +452,10 @@ const server = http.createServer(async (req, res) => {
             return serveFrom(res, UI_DIR, p.slice('/__tool/'.length));
         }
 
+        if (p === '/__viewer' || p === '/__viewer/') {
+            return serveFrom(res, UI_DIR, 'viewer.html');
+        }
+
         if (p.startsWith('/cesium/')) {
             if (!CESIUM_DIR) {
                 res.writeHead(500).end('cesium not installed, run npm install');
@@ -457,6 +519,68 @@ const server = http.createServer(async (req, res) => {
             });
         }
 
+        if (p === '/api/tilesets') {
+            const files = await findTilesets(MODELS_DIR);
+            files.sort((a, b) => a.url.localeCompare(b.url));
+            return sendJson(res, 200, {
+                root: ROOT,
+                models: MODELS_DIR.replace(/\\/g, '/'),
+                files,
+            });
+        }
+
+        if (p === '/api/save-tileset' && req.method === 'POST') {
+            const body = await readJson(req);
+            const target = urlToAbs(body.path || '');
+            if (!target || path.basename(target).toLowerCase() !== 'tileset.json') {
+                return sendJson(res, 400, { error: 'path 必须指向一个 tileset.json' });
+            }
+            if (!insideRoot(target)) {
+                return sendJson(res, 403, { error: 'path 超出了工作区范围' });
+            }
+            if (!body.tileset || typeof body.tileset !== 'object') {
+                return sendJson(res, 400, { error: '缺少 tileset 内容' });
+            }
+            if (!body.tileset.root || !Array.isArray(body.tileset.root.transform) ||
+                body.tileset.root.transform.length !== 16) {
+                return sendJson(res, 400, { error: 'tileset.root.transform 不是 16 个数的矩阵' });
+            }
+
+            const text = JSON.stringify(body.tileset);
+
+            // 第一次覆盖前，若原文件还没有 transform，先留一份原件
+            let backup = null;
+            const bak = path.join(path.dirname(target), 'tileset.original.json');
+            try {
+                if (!(await exists(bak)) && (await exists(target))) {
+                    const cur = await fsp.readFile(target, 'utf8');
+                    const curJson = JSON.parse(cur);
+                    const had = curJson && curJson.root && Array.isArray(curJson.root.transform);
+                    if (!had) {
+                        await fsp.writeFile(bak, cur, 'utf8');
+                        backup = path.basename(bak);
+                    }
+                }
+            } catch (e) {
+                console.warn('备份 tileset.json 失败：', e.message);
+            }
+
+            // 先写临时文件再改名，避免写一半
+            if (!(await exists(path.dirname(target)))) {
+                return sendJson(res, 404, { error: '目录不存在：' + path.relative(ROOT, path.dirname(target)).replace(/\\/g, '/') });
+            }
+            const tmp = target + '.tmp-' + process.pid;
+            await fsp.writeFile(tmp, text, 'utf8');
+            await fsp.rename(tmp, target);
+
+            return sendJson(res, 200, {
+                ok: true,
+                path: path.relative(ROOT, target).replace(/\\/g, '/'),
+                bytes: Buffer.byteLength(text),
+                backup,
+            });
+        }
+
         // 其余路径都当作工作区里的静态文件
         return serveFrom(res, ROOT, p);
     } catch (err) {
@@ -470,7 +594,8 @@ server.listen(PORT, HOST, () => {
     const ui = `http://${HOST}:${PORT}/__tool/`;
     console.log('');
     console.log('  PLY → 3D Tiles 转换服务');
-    console.log('  界面：  ' + ui);
+    console.log('  转换界面：' + ui);
+    console.log('  查看器：  ' + `http://${HOST}:${PORT}/__viewer/`);
     console.log('  工作区：' + ROOT);
     console.log('  PLY：  ' + MODELS_DIR);
     if (!CLI) console.log('  ⚠  未找到转换器，请先运行 npm install');

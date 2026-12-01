@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Tiles 查看器 · 矩阵变换放置</title>
+    <link rel="icon" href="data:,">
+
+    <!-- 高斯泼溅（KHR_gaussian_splatting）需要 Cesium 1.13x+；本项目依赖锁定 cesium@1.147 -->
+    <script src="/cesium/Cesium.js"></script>
+    <link rel="stylesheet" href="/cesium/Widgets/widgets.css">
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #000;
+            font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+        }
+
+        #cesiumContainer {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .panel {
+            position: absolute;
+            top: 16px;
+            left: 16px;
+            z-index: 10;
+            width: 296px;
+            padding: 14px;
+            color: #e6e9ef;
+            font-size: 13px;
+            background: rgba(22, 26, 34, .86);
+            border: 1px solid rgba(255, 255, 255, .14);
+            border-radius: 8px;
+            backdrop-filter: blur(8px);
+            max-height: calc(100% - 32px);
+            overflow-y: auto;
+        }
+
+        .panel h3 {
+            margin: 0 0 10px;
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: .5px;
+            color: #9fc4ff;
+        }
+
+        .panel h4 {
+            margin: 14px 0 8px;
+            padding-top: 10px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: .5px;
+            color: #7d8797;
+            border-top: 1px solid rgba(255, 255, 255, .08);
+        }
+
+        .row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .row label {
+            flex: 0 0 62px;
+            color: #b6bdc9;
+        }
+
+        .row input,
+        .row select {
+            flex: 1;
+            min-width: 0;
+            padding: 5px 8px;
+            font-size: 12px;
+            font-family: inherit;
+            color: #fff;
+            background: rgba(255, 255, 255, .08);
+            border: 1px solid rgba(255, 255, 255, .18);
+            border-radius: 5px;
+        }
+
+        .row select option {
+            color: #111;
+        }
+
+        .btns {
+            display: flex;
+            gap: 6px;
+            flex-wrap: wrap;
+            margin-top: 10px;
+        }
+
+        button {
+            flex: 1 1 46%;
+            padding: 7px 8px;
+            font-size: 12px;
+            font-family: inherit;
+            color: #fff;
+            background: rgba(48, 120, 220, .78);
+            border: 1px solid rgba(120, 180, 255, .5);
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        button:hover:not(:disabled) {
+            background: rgba(64, 140, 240, .95);
+        }
+
+        button.ghost {
+            background: rgba(255, 255, 255, .08);
+            border-color: rgba(255, 255, 255, .2);
+        }
+
+        button.active {
+            background: rgba(230, 140, 40, .9);
+            border-color: rgba(255, 190, 120, .8);
+        }
+
+        button.wide {
+            flex: 1 1 100%;
+        }
+
+        button.primary {
+            background: rgba(46, 160, 90, .85);
+            border-color: rgba(120, 230, 160, .55);
+        }
+
+        button.primary:hover:not(:disabled) {
+            background: rgba(56, 185, 105, .95);
+        }
+
+        button:disabled {
+            opacity: .45;
+            cursor: not-allowed;
+        }
+
+        .tool {
+            flex: 0 0 30px;
+            padding: 5px 0;
+        }
+
+        #status {
+            position: absolute;
+            left: 16px;
+            bottom: 16px;
+            z-index: 10;
+            max-width: 60vw;
+            padding: 8px 14px;
+            font-size: 13px;
+            line-height: 1.55;
+            white-space: pre-line;
+            color: #e6e9ef;
+            background: rgba(22, 26, 34, .8);
+            border: 1px solid rgba(255, 255, 255, .12);
+            border-radius: 6px;
+        }
+
+        #status.error {
+            color: #ffb4b4;
+            border-color: rgba(255, 120, 120, .5);
+        }
+
+        .loader {
+            position: absolute;
+            inset: 0;
+            z-index: 9;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, .35);
+        }
+
+        .loader.show {
+            display: flex;
+        }
+
+        .loader::after {
+            content: "";
+            width: 34px;
+            height: 34px;
+            border: 3px solid rgba(255, 255, 255, .25);
+            border-top-color: #4a9eff;
+            border-radius: 50%;
+            animation: spin .8s linear infinite;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div id="cesiumContainer"></div>
+
+    <div class="panel">
+        <h3>3D Tiles 查看器</h3>
+
+        <div class="row">
+            <label>瓦片集</label>
+            <select id="tilesetSelect"></select>
+            <button id="btnRescan" class="ghost tool" title="重新扫描">↻</button>
+        </div>
+
+        <h4>矩阵变换放置</h4>
+        <div class="row"><label>经度</label><input id="lon" type="number" step="0.000001" value="0"></div>
+        <div class="row"><label>纬度</label><input id="lat" type="number" step="0.000001" value="0"></div>
+        <div class="row"><label>高度 m</label><input id="height" type="number" step="1" value="0"></div>
+        <div class="row"><label>朝向 °</label><input id="heading" type="number" step="1" value="0"></div>
+        <div class="row"><label>俯仰 °</label><input id="pitch" type="number" step="1" value="0"></div>
+        <div class="row"><label>翻滚 °</label><input id="roll" type="number" step="1" value="0"></div>
+        <div class="row"><label>缩放</label><input id="scale" type="number" step="0.1" value="1"></div>
+
+        <div class="btns">
+            <button id="btnPick" class="ghost" disabled>点选放置</button>
+            <button id="btnGround" class="ghost" disabled>贴地</button>
+            <button id="btnFly" class="ghost" disabled>定位</button>
+            <button id="btnToggle" class="ghost" disabled>隐藏</button>
+            <button id="btnReload" class="ghost" disabled>重载</button>
+            <button id="btnResetFile" class="ghost" disabled>重置为文件位置</button>
+            <button id="btnExport" class="wide primary" disabled>保存位置到 tileset.json</button>
+        </div>
+    </div>
+
+    <div class="loader" id="loader"></div>
+    <div id="status">初始化中…</div>
+
+    <script>
+        // 从 3dgs/demo/nakajima-3dtiles.html 移植：加载完成后用 tileset.modelMatrix
+        // 把局部坐标的模型摆到地球上，位置可调、可烘焙回 tileset.json。
+        //
+        // 与旧版的差异：
+        //   1. 瓦片集不写死，从 /api/tilesets 列出 models 下的所有 tileset.json，可用 ?tileset= 指定
+        //   2. 保存走服务端 /api/save-tileset 直接落盘，不再需要手动拖文件
+        //   3. 保存后自动重载，保证画面与文件一致（旧版会把视图弹回旧位置）
+
+        Cesium.Ion.defaultAccessToken =
+            'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJiZmFjOTc4Mi04OWY1LTQ4MGYtODM1MS0wZDRlMzBmNGFkZmQiLCJpZCI6MjAxODczLCJpYXQiOjE3MTA0MDQ4Njd9.GlUOXdcK61TYTPqESM8Zc-nETYXJW7PVP66elayPQeY';
+
+        const $ = id => document.getElementById(id);
+        const statusEl = $('status');
+        const loaderEl = $('loader');
+        const selEl = $('tilesetSelect');
+        const btn = {
+            rescan: $('btnRescan'), pick: $('btnPick'), ground: $('btnGround'),
+            fly: $('btnFly'), toggle: $('btnToggle'), reload: $('btnReload'),
+            resetFile: $('btnResetFile'), exportJson: $('btnExport')
+        };
+
+        const viewer = new Cesium.Viewer('cesiumContainer', {
+            animation: false,
+            timeline: false,
+            baseLayerPicker: true,
+            geocoder: true,
+            homeButton: true,
+            sceneModePicker: false,
+            navigationHelpButton: false,
+            infoBox: false,
+            selectionIndicator: false,
+            terrainProvider: new Cesium.EllipsoidTerrainProvider()
+        });
+
+        if (viewer._cesiumWidget && viewer._cesiumWidget._creditContainer) {
+            viewer._cesiumWidget._creditContainer.style.display = 'none';
+        }
+        const scene = viewer.scene;
+        scene.globe.depthTestAgainstTerrain = true;
+        scene.fog.enabled = false;
+
+        let tileset = null;
+        let loading = false;
+        let pickMode = false;
+        let TILESET_URL = '';
+        let sourceTileset = null;
+        let baked = { lon: 0, lat: 0, height: 0, heading: 0, pitch: 0, roll: 0, scale: 1, hasTransform: false };
+        let banner = '';
+
+        const state = { lon: 0, lat: 0, height: 0, heading: 0, pitch: 0, roll: 0, scale: 1 };
+
+        const FALLBACK = { lon: 0, lat: 0, height: 0, heading: 0, pitch: 0, roll: 0, scale: 1 };
+
+        const storeKey = () => 'ply2tiles-viewer:' + TILESET_URL;
+
+        /* ------------------------- 参数 ⇄ 矩阵 ------------------------- */
+
+        function readStateFromInputs() {
+            state.lon = parseFloat($('lon').value) || 0;
+            state.lat = parseFloat($('lat').value) || 0;
+            state.height = parseFloat($('height').value) || 0;
+            state.heading = parseFloat($('heading').value) || 0;
+            state.pitch = parseFloat($('pitch').value) || 0;
+            state.roll = parseFloat($('roll').value) || 0;
+            state.scale = parseFloat($('scale').value) || 1;
+        }
+
+        function writeStateToInputs() {
+            $('lon').value = state.lon.toFixed(6);
+            $('lat').value = state.lat.toFixed(6);
+            $('height').value = state.height.toFixed(1);
+            $('heading').value = (state.heading || 0).toFixed(0);
+            $('pitch').value = (state.pitch || 0).toFixed(0);
+            $('roll').value = (state.roll || 0).toFixed(0);
+            $('scale').value = Number(state.scale.toFixed(4));
+        }
+
+        /**
+         * 局部坐标 → 地球：ENU（东-北-天）× 旋转 × 均匀缩放
+         *   R = Rz(heading) · Rx(pitch) · Ry(roll)
+         * 从右往左作用：先翻滚，再俯仰，最后摆朝向。
+         * heading 0 = 朝北，正值顺时针；pitch 正 = 前端抬起；roll 正 = 右侧下压。
+         */
+        function buildModelMatrix({ lon, lat, height, heading, pitch, roll, scale }) {
+            const enu = Cesium.Transforms.eastNorthUpToFixedFrame(
+                Cesium.Cartesian3.fromDegrees(lon, lat, height)
+            );
+            const rot = Cesium.Matrix3.multiply(
+                Cesium.Matrix3.multiply(
+                    Cesium.Matrix3.fromRotationZ(Cesium.Math.toRadians(heading || 0)),
+                    Cesium.Matrix3.fromRotationX(Cesium.Math.toRadians(pitch || 0)),
+                    new Cesium.Matrix3()
+                ),
+                Cesium.Matrix3.fromRotationY(Cesium.Math.toRadians(roll || 0)),
+                new Cesium.Matrix3()
+            );
+            const rotation = Cesium.Matrix4.fromRotationTranslation(rot);
+            const scaleM = Cesium.Matrix4.fromUniformScale(scale);
+            return Cesium.Matrix4.multiply(
+                enu,
+                Cesium.Matrix4.multiply(rotation, scaleM, new Cesium.Matrix4()),
+                new Cesium.Matrix4()
+            );
+        }
+
+        /** 矩阵 → 参数。注意 transform 在 ECEF 里，必须转回该点的 ENU 帧再解欧拉角 */
+        function decomposeTransform(arr) {
+            const m = Cesium.Matrix4.fromArray(arr, 0, new Cesium.Matrix4());
+            const translation = Cesium.Matrix4.getTranslation(m, new Cesium.Cartesian3());
+            const carto = Cesium.Cartographic.fromCartesian(translation);
+
+            // ① 3×3 部分，第一条基向量长度即缩放
+            const rot = Cesium.Matrix4.getMatrix3(m, new Cesium.Matrix3());
+            const col0 = Cesium.Matrix3.getColumn(rot, 0, new Cesium.Cartesian3());
+            const scale = Cesium.Cartesian3.magnitude(col0) || 1;
+            const unit = Cesium.Matrix3.multiplyByScalar(rot, 1 / scale, new Cesium.Matrix3());
+
+            // ② local = transpose(ENU旋转) · unit
+            const enuF = Cesium.Transforms.eastNorthUpToFixedFrame(translation);
+            const enuRot = Cesium.Matrix4.getMatrix3(enuF, new Cesium.Matrix3());
+            const local = Cesium.Matrix3.multiply(
+                Cesium.Matrix3.transpose(enuRot, new Cesium.Matrix3()),
+                unit,
+                new Cesium.Matrix3()
+            );
+
+            // ③ R = Rz(h)·Rx(p)·Ry(r)，Matrix3 列主序下标 r + c*3
+            const clamp = v => Math.max(-1, Math.min(1, v));
+            const pitch = Math.asin(clamp(local[5]));
+            const roll = Math.atan2(-local[2], local[8]);
+            const heading = Math.atan2(-local[3], local[4]);
+
+            return {
+                lon: Cesium.Math.toDegrees(carto.longitude),
+                lat: Cesium.Math.toDegrees(carto.latitude),
+                height: carto.height,
+                heading: Cesium.Math.toDegrees(heading),
+                pitch: Cesium.Math.toDegrees(pitch),
+                roll: Cesium.Math.toDegrees(roll),
+                scale,
+                hasTransform: true
+            };
+        }
+
+        /* ------------------------- 状态 ------------------------- */
+
+        function setStatus(text, isError = false) {
+            statusEl.textContent = text;
+            statusEl.classList.toggle('error', isError);
+        }
+
+        function setLoading(on) {
+            loading = on;
+            loaderEl.classList.toggle('show', on);
+            btn.reload.disabled = on;
+        }
+
+        function saveState() {
+            try { localStorage.setItem(storeKey(), JSON.stringify(state)); } catch (e) { /* ignore */ }
+        }
+
+        function readSavedState() {
+            try {
+                const s = JSON.parse(localStorage.getItem(storeKey()) || 'null');
+                return s && Number.isFinite(s.lon) ? s : null;
+            } catch (e) { return null; }
+        }
+
+        function clearSavedState() {
+            try { localStorage.removeItem(storeKey()); } catch (e) { /* ignore */ }
+        }
+
+        /** 文件里没有位置时的落点：当前相机中心（高度归零），再让用户点选微调 */
+        function fallbackDefaults() {
+            const c = viewer.camera.positionCartographic;
+            if (!c || !Number.isFinite(c.latitude)) return { ...FALLBACK };
+            return {
+                lon: Cesium.Math.toDegrees(c.longitude),
+                lat: Cesium.Math.toDegrees(c.latitude),
+                height: 0, heading: 0, pitch: 0, roll: 0, scale: 1
+            };
+        }
+
+        function updateStatus(extra) {
+            const dirty = !baked.hasTransform ||
+                Math.abs(state.lon - baked.lon) > 1e-9 ||
+                Math.abs(state.lat - baked.lat) > 1e-9 ||
+                Math.abs(state.height - baked.height) > 0.01 ||
+                Math.abs((state.heading || 0) - (baked.heading || 0)) > 0.01 ||
+                Math.abs((state.pitch || 0) - (baked.pitch || 0)) > 0.01 ||
+                Math.abs((state.roll || 0) - (baked.roll || 0)) > 0.01 ||
+                Math.abs(state.scale - (baked.scale || 1)) > 0.001;
+
+            setStatus(
+                (banner ? banner + '\n' : '') +
+                (extra ? extra + '\n' : '') +
+                `经度 ${state.lon.toFixed(6)}  纬度 ${state.lat.toFixed(6)}  高度 ${state.height.toFixed(0)}m\n` +
+                `朝向 ${(state.heading || 0).toFixed(0)}°  俯仰 ${(state.pitch || 0).toFixed(0)}°  ` +
+                `翻滚 ${(state.roll || 0).toFixed(0)}°  缩放 ${state.scale}\n` +
+                (baked.hasTransform
+                    ? (dirty ? '⚠ 与 tileset.json 中的位置不同，点「保存」写回文件' : '✓ 与 tileset.json 一致')
+                    : '⚠ tileset.json 无位置信息（纯局部坐标），点「保存」写入')
+            );
+        }
+
+        /* ------------------------- 加载 ------------------------- */
+
+        async function readSourceTileset() {
+            const res = await fetch(TILESET_URL + '?t=' + Date.now(), { cache: 'no-cache' });
+            if (!res.ok) throw new Error('读取 tileset.json 失败：HTTP ' + res.status);
+            sourceTileset = await res.json();
+
+            const t = sourceTileset.root && sourceTileset.root.transform;
+            baked = (Array.isArray(t) && t.length === 16)
+                ? decomposeTransform(t)
+                : { lon: 0, lat: 0, height: 0, heading: 0, pitch: 0, roll: 0, scale: 1, hasTransform: false };
+
+            Object.assign(state, baked.hasTransform ? baked : fallbackDefaults());
+
+            const saved = readSavedState();
+            if (saved) Object.assign(state, saved);
+
+            writeStateToInputs();
+        }
+
+        function applyMatrix({ fly = false } = {}) {
+            if (!tileset) return;
+            readStateFromInputs();
+
+            if (!(state.scale > 0)) {
+                setStatus('缩放必须大于 0', true);
+                return;
+            }
+
+            // 文件里已有 root.transform 时 Cesium 会先套用它，这里再乘逆矩阵抵消，
+            // 保证面板上的值就是最终位置。
+            const desired = buildModelMatrix(state);
+            if (baked.hasTransform) {
+                const inv = Cesium.Matrix4.inverse(buildModelMatrix(baked), new Cesium.Matrix4());
+                tileset.modelMatrix = Cesium.Matrix4.multiply(desired, inv, new Cesium.Matrix4());
+            } else {
+                tileset.modelMatrix = desired;
+            }
+
+            saveState();
+            updateStatus();
+            if (fly) flyToTileset();
+        }
+
+        function flyToTileset(duration = 1.6) {
+            if (!tileset) return;
+            const sphere = tileset.boundingSphere;
+            viewer.camera.flyToBoundingSphere(sphere, {
+                duration,
+                offset: new Cesium.HeadingPitchRange(
+                    0,
+                    Cesium.Math.toRadians(-35),
+                    Math.max(sphere.radius * 2.2, 60)
+                )
+            });
+        }
+
+        function setButtonsEnabled(on) {
+            btn.pick.disabled = !on;
+            btn.ground.disabled = !on;
+            btn.fly.disabled = !on;
+            btn.toggle.disabled = !on;
+            btn.reload.disabled = !on;
+            btn.exportJson.disabled = !on;
+            btn.resetFile.disabled = !on;
+        }
+
+        async function loadTileset({ fly = true } = {}) {
+            if (loading || !TILESET_URL) return;
+            setLoading(true);
+            setButtonsEnabled(false);
+            banner = '';
+
+            try {
+                if (tileset) {
+                    scene.primitives.remove(tileset);
+                    tileset = null;
+                }
+
+                await readSourceTileset();
+
+                tileset = await Cesium.Cesium3DTileset.fromUrl(TILESET_URL, {
+                    maximumScreenSpaceError: 16,
+                    dynamicScreenSpaceError: true,
+                    cullWithChildrenBounds: true,
+                    skipLevelOfDetail: true,
+                    preferLeaves: true
+                });
+
+                tileset.tileFailed.addEventListener(e => {
+                    console.warn('瓦片加载失败：', e.url, e.message);
+                });
+
+                scene.primitives.add(tileset);
+                await tileset.readyPromise;
+
+                applyMatrix();
+
+                setButtonsEnabled(true);
+                if (fly) flyToTileset(1.6);
+
+                tileset.allTilesLoaded.addEventListener(() => {
+                    updateStatus(`瓦片加载完成：${tileset.statistics.numberOfTilesWithContentReady} 个`);
+                });
+
+                setLoading(false);
+                updateStatus('模型已加载，正在细化瓦片…');
+            } catch (err) {
+                console.error(err);
+                setLoading(false);
+                setStatus('加载失败：' + (err && err.message ? err.message : err) +
+                    '\n检查服务是否已启动、瓦片路径是否正确。', true);
+            }
+        }
+
+        /* ------------------------- 瓦片集列表 ------------------------- */
+
+        function fmtSize(bytes) {
+            if (!bytes) return '';
+            if (bytes > 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
+            if (bytes > 1024) return (bytes / 1024).toFixed(0) + ' KB';
+            return bytes + ' B';
+        }
+
+        async function loadList() {
+            let files = [];
+            try {
+                const res = await fetch('/api/tilesets', { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                files = (await res.json()).files || [];
+            } catch (e) {
+                console.warn('读取瓦片集列表失败：', e);
+            }
+
+            selEl.innerHTML = '';
+            if (!files.length) {
+                const o = document.createElement('option');
+                o.value = '';
+                o.textContent = '（models 下没有 tileset.json）';
+                selEl.appendChild(o);
+                TILESET_URL = '';
+                setStatus('没有找到瓦片集。\n用转换界面转一个 PLY，或用 --root 指向已有瓦片的目录。', true);
+                return;
+            }
+
+            for (const f of files) {
+                const o = document.createElement('option');
+                o.value = f.url;
+                o.textContent = f.name + (f.hasTransform ? ' · 已带位置' : ' · 无位置') +
+                    (f.bytes ? ' · ' + fmtSize(f.bytes) : '');
+                selEl.appendChild(o);
+            }
+
+            const want = new URLSearchParams(location.search).get('tileset');
+            let target = files[0].url;
+            if (want) {
+                const norm = want.startsWith('/') ? want : '/' + want;
+                const hit = files.find(f => f.url === norm || f.url.endsWith(norm));
+                if (hit) target = hit.url;
+            }
+            selEl.value = target;
+            TILESET_URL = target;
+            await loadTileset();
+        }
+
+        /* ------------------------- 保存 tileset.json ------------------------- */
+
+        async function saveToServer(json) {
+            const res = await fetch('/api/save-tileset', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: TILESET_URL, tileset: json })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+            return data;
+        }
+
+        async function downloadFallback(text) {
+            if (window.showSaveFilePicker) {
+                try {
+                    const handle = await window.showSaveFilePicker({
+                        suggestedName: 'tileset.json',
+                        types: [{ description: '3D Tiles tileset', accept: { 'application/json': ['.json'] } }]
+                    });
+                    const w = await handle.createWritable();
+                    await w.write(text);
+                    await w.close();
+                    return true;
+                } catch (e) {
+                    if (e && e.name === 'AbortError') return false;
+                    console.warn('另存为失败，改用下载：', e);
+                }
+            }
+            const blob = new Blob([text], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'tileset.json';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 5000);
+            return true;
+        }
+
+        async function exportTileset() {
+            if (!sourceTileset) {
+                setStatus('还没读到 tileset.json，无法保存', true);
+                return;
+            }
+            readStateFromInputs();
+            if (!(state.scale > 0)) {
+                setStatus('缩放必须大于 0', true);
+                return;
+            }
+
+            const out = JSON.parse(JSON.stringify(sourceTileset));
+            out.root = out.root || {};
+            out.root.transform = Cesium.Matrix4.toArray(buildModelMatrix(state), new Array(16));
+            // geometricError 保持原值：Cesium 会按 transform 里的缩放自动换算
+
+            btn.exportJson.disabled = true;
+            let saved = false;
+            let note = '';
+
+            try {
+                const r = await saveToServer(out);
+                saved = true;
+                note = r.backup ? `，原件备份为 ${r.backup}` : '';
+            } catch (e) {
+                console.warn('写回文件失败，改用浏览器另存：', e);
+                saved = await downloadFallback(JSON.stringify(out));
+                if (!saved) {
+                    btn.exportJson.disabled = false;
+                    setStatus('已取消保存');
+                    return;
+                }
+                note = '（已下载，请覆盖到 ' + TILESET_URL + '）';
+            }
+
+            btn.exportJson.disabled = false;
+
+            // 文件变了，重新加载一次，保证画面和文件严格一致
+            clearSavedState();
+            banner = (saved ? '✓ 已写入 tileset.json' : '✓ 已下载 tileset.json') + note;
+            await loadTileset({ fly: false });
+            updateStatus();
+        }
+
+        /* ------------------------- 交互 ------------------------- */
+
+        selEl.addEventListener('change', () => {
+            const v = selEl.value;
+            if (!v || v === TILESET_URL) return;
+            TILESET_URL = v;
+            const u = new URL(location.href);
+            u.searchParams.set('tileset', TILESET_URL);
+            history.replaceState(null, '', u);
+            loadTileset();
+        });
+
+        btn.rescan.addEventListener('click', loadList);
+        btn.fly.addEventListener('click', () => flyToTileset());
+        btn.reload.addEventListener('click', () => loadTileset());
+        btn.exportJson.addEventListener('click', exportTileset);
+
+        btn.resetFile.addEventListener('click', () => {
+            Object.assign(state, baked.hasTransform ? baked : fallbackDefaults());
+            writeStateToInputs();
+            clearSavedState();
+            banner = '';
+            applyMatrix();
+        });
+
+        // 改完立刻生效，不用点「应用」
+        ['lon', 'lat', 'height', 'heading', 'pitch', 'roll', 'scale'].forEach(id => {
+            $(id).addEventListener('change', () => { banner = ''; applyMatrix(); });
+        });
+
+        btn.toggle.addEventListener('click', () => {
+            if (!tileset) return;
+            tileset.show = !tileset.show;
+            btn.toggle.textContent = tileset.show ? '隐藏' : '显示';
+        });
+
+        btn.pick.addEventListener('click', () => {
+            pickMode = !pickMode;
+            btn.pick.classList.toggle('active', pickMode);
+            viewer.container.style.cursor = pickMode ? 'crosshair' : '';
+            setStatus(pickMode ? '在地球上点一下，模型会摆到那个位置' : '已退出点选');
+        });
+
+        // 贴地：预览用纯椭球地形，采样结果就是 0，等价于高度清零
+        btn.ground.addEventListener('click', async () => {
+            try {
+                const carto = Cesium.Cartographic.fromDegrees(state.lon, state.lat);
+                const [sampled] = await Cesium.sampleTerrainMostDetailed(viewer.terrainProvider, [carto]);
+                state.height = sampled.height || 0;
+                writeStateToInputs();
+                applyMatrix();
+            } catch (e) {
+                setStatus('取样地形高度失败：' + e.message, true);
+            }
+        });
+
+        const handler = new Cesium.ScreenSpaceEventHandler(scene.canvas);
+        handler.setInputAction(click => {
+            if (!pickMode) return;
+            const ray = viewer.camera.getPickRay(click.position);
+            const cartesian = ray && scene.globe.pick(ray, scene);
+            if (!cartesian) return;
+
+            const carto = Cesium.Cartographic.fromCartesian(cartesian);
+            state.lon = Cesium.Math.toDegrees(carto.longitude);
+            state.lat = Cesium.Math.toDegrees(carto.latitude);
+            state.height = carto.height || 0;
+            writeStateToInputs();
+            banner = '';
+            applyMatrix();
+
+            pickMode = false;
+            btn.pick.classList.remove('active');
+            viewer.container.style.cursor = '';
+        }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+        // 控制台可直接调
+        window.state = state;
+        window.applyMatrix = applyMatrix;
+        window.exportTileset = exportTileset;
+        window.buildModelMatrix = buildModelMatrix;
+        window.decomposeTransform = decomposeTransform;
+        window.loadTileset = loadTileset;
+        Object.defineProperty(window, 'tileset', { get: () => tileset });
+        Object.defineProperty(window, 'tilesetUrl', { get: () => TILESET_URL });
+
+        loadList();
+    </script>
+</body>
+
+</html>

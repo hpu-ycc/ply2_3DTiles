@@ -19,6 +19,7 @@ if not exist node_modules (
 
 echo.
 echo   正在启动服务，浏览器将自动打开 http://127.0.0.1:8130/__tool/
+echo   查看器：http://127.0.0.1:8130/__viewer/
 echo   关闭本窗口即停止服务。
 echo.
 node server.mjs --open --port 8130
