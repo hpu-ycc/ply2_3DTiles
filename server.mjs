@@ -608,6 +608,9 @@ server.listen(PORT, HOST, () => {
         const cmd = process.platform === 'win32' ? 'cmd'
             : process.platform === 'darwin' ? 'open' : 'xdg-open';
         const args = process.platform === 'win32' ? ['/c', 'start', '', ui] : [ui];
-        spawn(cmd, args, { detached: true, stdio: 'ignore' }).unref();
+        // 无桌面环境（服务器/容器）里 xdg-open 可能不存在，忽略错误，服务本身照常跑
+        spawn(cmd, args, { detached: true, stdio: 'ignore' })
+            .on('error', () => {})
+            .unref();
     }
 });

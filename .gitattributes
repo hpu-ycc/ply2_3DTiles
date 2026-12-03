@@ -1,4 +1,5 @@
-# 统一换行，避免 Windows 上 bat 失效
+# 统一换行，避免 Windows 上 bat 失效、Linux 上 sh 报错
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+*.sh text eol=lf

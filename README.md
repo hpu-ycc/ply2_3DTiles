@@ -19,7 +19,31 @@ npm start
 
 然后打开 **http://127.0.0.1:8130/__tool/**。
 
-Windows 上更省事：**双击 `start.bat`**（首次会自动 `npm install`，然后启动并自动打开浏览器）。
+不想敲命令就用一键脚本（首次会自动 `npm install`，然后启动并尝试打开浏览器）：
+
+- Windows：**双击 `start.bat`**
+- Linux / macOS：**`./start.sh`**（或 `bash start.sh`）
+
+### 在 Linux / 服务器上跑
+
+代码和依赖都是**纯 JavaScript，没有原生模块**（没有 `.node` 二进制、没有 node-gyp 编译），所以 Win / macOS / Linux 通用，只要 Node ≥ 18。
+
+```bash
+# 换机器时最稳的做法：只拷代码，依赖重新装
+git clone <本仓库地址> ply2tiles && cd ply2tiles
+npm ci            # 按 package-lock.json 精确还原，比 npm install 更快更一致
+./start.sh        # 起服务；无桌面环境时浏览器不会自动打开，手动访问地址
+```
+
+几个实际会遇到的点：
+
+| 情况 | 说明 |
+| --- | --- |
+| 直接把 Windows 的 `node_modules` 拷过去 | 能用（纯 JS 不区分平台），但几万个小文件拷贝很慢，`npm ci` 通常更快更干净 |
+| 想换端口 / 换工作区 | `node server.mjs --port 9000 --root /data/3dgs` |
+| 无图形界面的服务器 | 服务只绑 `127.0.0.1`，对外访问用 `ssh -L 8130:127.0.0.1:8130 user@host` 转发，别改成 `0.0.0.0`（接口能删文件、写文件，没有鉴权） |
+| 中文文件名 PLY | Linux 原生 UTF-8，比 Windows(GBK) 更省事 |
+| 想后台常驻 | `nohup ./start.sh > run.log 2>&1 &`，或写成 systemd 服务；转换是子进程，杀掉主进程会一并回收 |
 
 ---
 
@@ -32,6 +56,7 @@ ply2tiles/
 ├── viewer.html         独立查看器（选瓦片集 / 摆位置 / 写回 tileset.json）
 ├── package.json        依赖：转换器 + Cesium
 ├── start.bat           Windows 一键启动（无依赖时自动安装）
+├── start.sh            Linux / macOS 一键启动
 ├── models/             默认的 PLY 目录（可用 --models 改）
 └── README.md           本文档
 ```
